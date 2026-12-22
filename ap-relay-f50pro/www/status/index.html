@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>系统状态</title>
+<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/assets/status.css?v=20261221-2">
+</head>
+<body>
+<div class="card status">
+<div class="head"><h1>系统状态</h1><a class="backtop" href="/">← 返回控制页</a></div>
+<div id="errbox"></div>
+<div class="stat-row"><div class="stat-title"><span class="key blue">VBUS</span></div><div class="stat-body"><div class="vbus-line"><span id="vbus" class="mval blue">—</span></div></div></div>
+<div class="divider"></div>
+<div class="stat-row"><div class="stat-title"><span class="key amber">温度</span></div><div class="stat-body"><div class="mgrid cols3"><div class="metric"><div class="mlabel">SoC</div><div class="mval amber" id="temp_soc">—</div></div><div class="metric"><div class="mlabel">主板</div><div class="mval amber" id="temp_board">—</div></div><div class="metric"><div class="mlabel">GPU</div><div class="mval amber" id="temp_gpu">—</div></div></div></div></div>
+<div class="divider"></div>
+<div class="stat-row"><div class="stat-title"><span class="key">CPU 在线</span></div><div class="stat-body" id="cpu_clusters">—</div></div>
+<div class="divider"></div>
+<div class="stat-row"><div class="stat-title"><span class="key">CPU</span></div><div class="stat-body"><div class="mgrid cols5"><div class="metric"><div class="mlabel">%usr</div><div class="mval" id="cpu_user">—</div></div><div class="metric"><div class="mlabel">%nice</div><div class="mval" id="cpu_nice">—</div></div><div class="metric"><div class="mlabel">%sys</div><div class="mval" id="cpu_system">—</div></div><div class="metric"><div class="mlabel">%iowait</div><div class="mval" id="cpu_iowait">—</div></div><div class="metric"><div class="mlabel">%irq</div><div class="mval" id="cpu_irq">—</div></div><div class="metric"><div class="mlabel">%soft</div><div class="mval" id="cpu_softirq">—</div></div><div class="metric"><div class="mlabel">%steal</div><div class="mval" id="cpu_steal">—</div></div><div class="metric"><div class="mlabel">%idle</div><div class="mval" id="cpu_idle">—</div></div><div class="metric"><div class="mlabel">load1</div><div class="mval" id="load1">—</div></div></div></div></div>
+<div class="divider"></div>
+<div class="stat-row"><div class="stat-title"><span class="key green">内存</span></div><div class="stat-body"><div class="mgrid cols3"><div class="metric"><div class="mlabel">used%</div><div class="mval green" id="mem_used_pct">—</div></div><div class="metric"><div class="mlabel">used</div><div class="mval green" id="mem_used">—</div></div><div class="metric"><div class="mlabel">total</div><div class="mval" id="mem_total">—</div></div><div class="metric"><div class="mlabel">avail</div><div class="mval" id="mem_avail">—</div></div><div class="metric"><div class="mlabel">cached</div><div class="mval" id="mem_cached">—</div></div><div class="metric"><div class="mlabel">swap</div><div class="mval" id="mem_swap">—</div></div></div></div></div>
+<div class="divider"></div>
+<div class="stat-row"><div class="stat-title"><span class="key">存储</span></div><div class="stat-body"><div class="mgrid cols3"><div class="metric"><div class="mlabel">used</div><div class="mval" id="disk_used">—</div></div><div class="metric"><div class="mlabel">total</div><div class="mval" id="disk_total">—</div></div><div class="metric"><div class="mlabel">used%</div><div class="mval" id="disk_used_pct">—</div></div></div></div></div>
+<div class="divider"></div>
+<div class="stat-row"><div class="stat-title"><span class="key">网络</span></div><div class="stat-body"><div class="mgrid cols5"><div class="metric"><div class="mlabel">↑</div><div class="mval" id="net_tx">—</div></div><div class="metric"><div class="mlabel">↓</div><div class="mval" id="net_rx">—</div></div><div class="metric"><div class="mlabel">↑pps</div><div class="mval" id="net_tx_pps">—</div></div><div class="metric"><div class="mlabel">↓pps</div><div class="mval" id="net_rx_pps">—</div></div><div class="metric"><div class="mlabel">sockets</div><div class="mval" id="net_sockets">—</div></div></div><div class="ifrow"><details class="ifsel"><summary id="ifsum">接口: —</summary><div class="iflist" id="iflist"></div></details><div class="hint">接口可多选；同时选桥接口与其成员接口会重复统计。</div></div></div></div>
+<div class="divider"></div>
+<div class="chartbox"><div class="chart-head"><span class="key">曲线</span><div class="chart-ctrl"><label>窗口<select id="chart_window"></select></label><label>采集<select id="chart_interval"></select></label><details class="pick"><summary id="chartsum">指标选择</summary><div class="metric-picker" id="metriclist"></div></details></div></div><canvas id="chart"></canvas><div class="hint">仅页面打开时采集；关闭或隐藏页面后停止请求。</div></div>
+<a class="back" href="/">← 返回控制页</a>
+</div>
+<script src="/assets/status.js?v=20261221-3"></script>
+</body>
+</html>

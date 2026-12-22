@@ -1,0 +1,87 @@
+# /data/adb/ap-relay/ap-relay.conf
+# F50Pro platform configuration example.
+# Copy to /data/adb/ap-relay/ap-relay.conf on the device and replace <...>
+# with values for your environment. Do not commit the filled file.
+#
+# All network-specific values (interfaces, IPs, ports, DNS, CIDRs) are global
+# variables here; scripts and web assets must reference these variables instead
+# of hardcoding concrete values.
+
+# ---- interfaces ----
+AP_IF='<LAN_BRIDGE_IF>'
+UPLINK_IF='<WAN_IF>'
+USB_IF='<USB_BRIDGE_PORT_IF>'
+WIFI_IF='<WIFI_BRIDGE_PORT_IF>'
+LO_IF='<LOOPBACK_IF>'
+LOOPBACK_IP='<LOOPBACK_IP>'
+
+# ---- LAN / hotspot (managed by original system) ----
+AP_IP='<LAN_IP>'
+AP_NET='<LAN_NETWORK>/<PREFIX>'
+
+# ---- ports ----
+DNS_STD_PORT='<DNS_PORT>'
+ORIGINAL_WEB_PORT='<ORIGINAL_WEB_PORT>'
+GLOBAL_PORT='<MIXED_PROXY_PORT>'
+PROXY_PORT=${GLOBAL_PORT}
+UI_PORT='<MIHOMO_API_PORT>'
+UI_BIND='<UI_BIND_IP>'
+WILDCARD_BIND_IP='<WILDCARD_BIND_IP>'
+DNS_PORT='<MIHOMO_DNS_PORT>'
+DNS_LISTEN='<MIHOMO_DNS_LISTEN>'
+REDIR_PORT='<REDIRECT_PORT>'
+CONTROL_PORT='<CONTROL_PORT>'
+
+# ---- mihomo TUN ----
+PROXY_MODE='tun'
+TUN_DEV='<TUN_DEVICE>'           # must contain "tun"
+TUN_ENABLE='true'
+TUN_STACK='<gvisor|system|mixed>'
+TUN_AUTO_DETECT_INTERFACE='false'
+
+# ---- proxy / DNS / sniffer ----
+ALLOW_LAN='true'
+BIND_ADDRESS='*'
+LOG_LEVEL='warning'
+# Rotate unified logs/ap-relay.log in place (copytruncate) at this size;
+# keeps one ap-relay.log.1 copy. Default 10485760 bytes (10 MiB).
+AP_RELAY_LOG_MAX='<AP_RELAY_LOG_MAX_BYTES>'
+PROXY_SERVER_NS='<PROXY_DOH_URL_LIST>'
+CLIENT_DNS_UPSTREAM='<DIRECT_CLIENT_DNS_IPS>'
+PORTAL_DOMAIN='<PORTAL_DOMAIN>'
+FAKE_IP_RANGE='<FAKE_IP_RANGE>'
+FAKE_IP_NET='<FAKE_IP_CIDR>'
+BYPASS_PRIVATE_NETS='<PRIVATE_DIRECT_CIDRS>'
+MIHOMO_DEFAULT_NAMESERVERS='<DEFAULT_NAMESERVER_IPS>'
+MIHOMO_NAMESERVERS='<DOH_NAMESERVER_URLS>'
+DNS_HOST_ALIDNS='<DNS_HOST_IPS>'
+DNS_HOST_DOHPUB='<DNS_HOST_IPS>'
+DNS_HOST_NMSLS='<DNS_HOST_IPS>'
+SNIFFER_OVERRIDE_DESTINATION='false'
+SNIFFER_HTTP_PORTS='<SNIFFER_HTTP_PORT_LIST>'
+HTTP_PORT='<HTTP_SNIFFER_PORT>'
+HTTP_ALT_START='<HTTP_SNIFFER_ALT_START>'
+HTTP_ALT_END='<HTTP_SNIFFER_ALT_END>'
+TLS_PORT='<TLS_SNIFFER_PORT>'
+TLS_ALT_PORT='<TLS_SNIFFER_ALT_PORT>'
+QUIC_PORT='<QUIC_PORT>'
+REDIR_LINE='# redir-port: disabled (TUN mode)'
+
+# ---- subscription / provider ----
+PROVIDER_NAME='sub1'
+PROVIDER_NAME_2='sub2'
+PROVIDER_NAME_3='sub3'
+SUB_UA='<USER_AGENT>'
+SUB_INTERVAL='<SUB_INTERVAL_SECONDS>'
+HEALTH_CHECK_INTERVAL='<HEALTH_CHECK_INTERVAL_SECONDS>'
+GEO_AUTO_UPDATE='true'
+GEO_UPDATE_INTERVAL='<GEO_UPDATE_INTERVAL_HOURS>'
+
+# ---- Android policy routing ----
+TABLE_ID='<ROUTE_TABLE_ID>'
+RULE_PREF='<RULE_PRIORITY>'
+
+# ---- client bypass (MAC learned dynamically from bridge port) ----
+USB_BYPASS_PREF='<BYPASS_RULE_PRIORITY>'
+USB_BYPASS_MARK='<BYPASS_FWMARK>'
+USB_BYPASS_MASK='<BYPASS_FWMASK>'

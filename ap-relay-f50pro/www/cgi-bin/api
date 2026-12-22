@@ -1,0 +1,217 @@
+#!/system/bin/sh
+# F50Pro ap-relay JSON API (busybox httpd CGI).
+# Auth: ap_relay_auth cookie or "Authorization: Bearer <SECRET>".
+set -u
+AP_RELAY_DIR=/data/adb/ap-relay
+BIN=$AP_RELAY_DIR/bin
+LOCAL=$AP_RELAY_DIR/ap-relay.local.conf
+AP_CONF=$AP_RELAY_DIR/ap-relay.conf
+STATE=$AP_RELAY_DIR/state.conf
+BUSYBOX=/data/adb/magisk/busybox
+
+SECRET=""
+SUB_URL=""
+SUB_URL_2=""
+SUB_URL_3=""
+[ -r "$LOCAL" ] && . "$LOCAL"
+[ -r "$BIN/lib.sh" ] && . "$BIN/lib.sh" 2>/dev/null
+
+conf_get() {
+	sed -n "s/^$1=//p" "$AP_CONF" 2>/dev/null | tail -1
+}
+
+if [ "${REQUEST_METHOD:-GET}" = "POST" ]; then
+	_len=${CONTENT_LENGTH:-0}
+	[ "$_len" -gt 0 ] 2>/dev/null || _len=0
+	BODY=$("$BUSYBOX" head -c "$_len" 2>/dev/null || true)
+else
+	BODY=""
+fi
+ALL="${QUERY_STRING:-}&$BODY"
+
+urldecode() {
+	"$BUSYBOX" awk -v s="$1" 'BEGIN{
+		gsub(/\+/, " ", s); out = "";
+		for (i = 1; i <= length(s); i++) {
+			c = substr(s, i, 1);
+			if (c == "%" && i + 2 <= length(s)) {
+				hex = substr(s, i + 1, 2); code = 0; ok = 1;
+				for (j = 1; j <= 2; j++) {
+					d = tolower(substr(hex, j, 1));
+					v = index("0123456789abcdef", d);
+					if (v == 0) { ok = 0; break; }
+					code = code * 16 + (v - 1);
+				}
+				if (ok) { out = out sprintf("%c", code); i += 2; continue; }
+			}
+			out = out c;
+		}
+		printf "%s", out;
+	}'
+}
+
+json_escape() {
+	printf '%s' "$1" | "$BUSYBOX" sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n\r' '  '
+}
+
+json_header() {
+	printf 'Content-Type: application/json; charset=utf-8\r\n'
+	printf 'Cache-Control: no-store\r\n'
+	printf '\r\n'
+}
+
+json_err() {
+	printf 'Status: %s\r\n' "$1"
+	json_header
+	printf '{"ok":false,"error":"%s"}\n' "$(json_escape "$2")"
+}
+
+api_run() {
+	_api_fallback=$1; shift
+	ap_capture "$@"
+	_api_rc=$?
+	_api_out=$_ap_cap_out
+	if [ "$_api_rc" != "0" ]; then
+		_api_msg=$(printf '%s\n' "$_api_out" | tail -1)
+		[ -n "$_api_msg" ] || _api_msg=$_api_fallback
+		json_err "500 Internal Server Error" "$_api_msg"
+		exit 0
+	fi
+}
+
+action=$(ap_param action)
+
+# ---- login/logout: HTTP 302 ----
+case "$action" in
+	login)
+		tok=$(urldecode "$(ap_param token)")
+		if [ -n "$SECRET" ] && [ "$tok" = "$SECRET" ]; then
+			EXPECTED=$(ap_auth_hash)
+			printf 'Status: 302 Found\r\n'
+			printf 'Location: /\r\n'
+			printf 'Set-Cookie: ap_relay_auth=%s; Path=/; HttpOnly; SameSite=Strict\r\n' "$EXPECTED"
+			printf 'Content-Type: text/html; charset=utf-8\r\n'
+			printf 'Content-Length: 0\r\n'
+			printf '\r\n'
+		else
+			printf 'Status: 302 Found\r\n'
+			printf 'Location: /login/?error=1\r\n'
+			printf 'Content-Type: text/html; charset=utf-8\r\n'
+			printf 'Content-Length: 0\r\n'
+			printf '\r\n'
+		fi
+		exit 0
+		;;
+	logout)
+		printf 'Status: 302 Found\r\n'
+		printf 'Location: /login/\r\n'
+		printf 'Set-Cookie: ap_relay_auth=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict\r\n'
+		printf 'Content-Type: text/html; charset=utf-8\r\n'
+		printf 'Content-Length: 0\r\n'
+		printf '\r\n'
+		exit 0
+		;;
+esac
+
+# ---- auth for API actions ----
+if ! ap_auth_ok; then
+	json_err "401 Unauthorized" "登录已失效，请重新登录"
+	exit 0
+fi
+
+case "$action" in
+	set_proxy|set_usb|set_hotspot|save_subs|clear_sub|save_forward)
+		if [ "${REQUEST_METHOD:-GET}" != "POST" ]; then
+			json_err "405 Method Not Allowed" "POST required"
+			exit 0
+		fi
+		;;
+esac
+
+case "$action" in
+	config)
+		_panel_host=${UI_BIND:-${AP_IP:-}}
+		_panel_url="http://${_panel_host}:${UI_PORT}/ui/"
+		_orig_url="http://${AP_IP}:${ORIGINAL_WEB_PORT}/"
+		json_header
+		printf '{"ok":true,"panel_url":"%s","original_url":"%s","ui_port":"%s","original_web_port":"%s"}\n' \
+			"$(json_escape "$_panel_url")" "$(json_escape "$_orig_url")" \
+			"$(json_escape "${UI_PORT:-}")" "$(json_escape "${ORIGINAL_WEB_PORT:-}")"
+		;;
+	state)
+		PROXY_ENABLE=1
+		PROXY_USB=0
+		PROXY_HOTSPOT=1
+		[ -r "$STATE" ] && . "$STATE"
+		PROXY_ENABLE=${PROXY_ENABLE:-1}
+		PROXY_USB=${PROXY_USB:-0}
+		PROXY_HOTSPOT=${PROXY_HOTSPOT:-1}
+		_pe=false; [ "$PROXY_ENABLE" = "1" ] && _pe=true
+		_pu=false; [ "$PROXY_USB" = "1" ] && _pu=true
+		_ph=false; [ "$PROXY_HOTSPOT" = "1" ] && _ph=true
+		json_header
+		printf '{"ok":true,"proxy_enable":%s,"proxy_usb":%s,"proxy_hotspot":%s}\n' "$_pe" "$_pu" "$_ph"
+		;;
+	subs)
+		json_header
+		printf '{"ok":true,"sub1":"%s","sub2":"%s","sub3":"%s"}\n' \
+			"$(json_escape "$SUB_URL")" "$(json_escape "$SUB_URL_2")" "$(json_escape "$SUB_URL_3")"
+		;;
+	forward)
+		_mode=$(conf_get PROXY_MODE); [ -n "$_mode" ] || _mode=tun
+		_stack=$(conf_get TUN_STACK); [ -n "$_stack" ] || _stack=gvisor
+		_dev=$(conf_get TUN_DEV); [ -n "$_dev" ] || _dev=${TUN_DEV:-}
+		json_header
+		printf '{"ok":true,"mode":"%s","stack":"%s","dev":"%s"}\n' \
+			"$(json_escape "$_mode")" "$(json_escape "$_stack")" "$(json_escape "$_dev")"
+		;;
+	set_proxy|set_usb|set_hotspot)
+		_v=$(ap_param value)
+		case "$action" in
+			set_proxy)
+				case "$_v" in 1) _arg=on ;; 0) _arg=off ;; *) json_err "400 Bad Request" "无效参数"; exit 0 ;; esac
+				;;
+			set_usb)
+				case "$_v" in 1) _arg=usb-on ;; 0) _arg=usb-off ;; *) json_err "400 Bad Request" "无效参数"; exit 0 ;; esac
+				;;
+			set_hotspot)
+				case "$_v" in 1) _arg=hotspot-on ;; 0) _arg=hotspot-off ;; *) json_err "400 Bad Request" "无效参数"; exit 0 ;; esac
+				;;
+		esac
+		api_run "操作失败" "$BIN/ap-relay-toggle.sh" "$_arg"
+		json_header
+		printf '{"ok":true}\n'
+		;;
+	save_subs)
+		_u1=$(urldecode "$(ap_param sub1)")
+		_u2=$(urldecode "$(ap_param sub2)")
+		_u3=$(urldecode "$(ap_param sub3)")
+		if [ -z "$_u1" ] && [ -z "$_u2" ] && [ -z "$_u3" ]; then
+			json_err "400 Bad Request" "没有填写新的订阅链接"
+			exit 0
+		fi
+		api_run "更新订阅失败" "$BIN/ap-relay-subs.sh" update "$_u1" "$_u2" "$_u3"
+		json_header
+		printf '{"ok":true,"message":"订阅已更新并应用"}\n'
+		;;
+	clear_sub)
+		_slot=$(ap_param slot)
+		case "$_slot" in 1|2|3) ;; *) json_err "400 Bad Request" "无效参数"; exit 0 ;; esac
+		api_run "清空订阅失败" "$BIN/ap-relay-subs.sh" clear "$_slot"
+		_msg=$(printf '%s\n' "$_api_out" | tail -1)
+		[ -n "$_msg" ] || _msg="订阅${_slot} 已清空并应用"
+		json_header
+		printf '{"ok":true,"message":"%s"}\n' "$(json_escape "$_msg")"
+		;;
+	save_forward)
+		_m=$(ap_param mode)
+		_s=$(ap_param stack)
+		_d=$(ap_param dev)
+		api_run "保存转发设置失败" "$BIN/ap-relay-tun.sh" set "$_m" "$_s" "$_d"
+		json_header
+		printf '{"ok":true,"message":"转发设置已保存并应用"}\n'
+		;;
+	*)
+		json_err "400 Bad Request" "未知操作"
+		;;
+esac

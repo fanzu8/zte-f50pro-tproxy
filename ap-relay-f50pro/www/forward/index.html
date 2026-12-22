@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>转发设置</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="card">
+<h1>转发设置</h1>
+<div id="banner"></div>
+<form id="fwdform" method="POST" action="/cgi-bin/api" onsubmit="return false">
+<input type="hidden" name="action" value="save_forward">
+<label class="f" for="f_mode">转发模式</label>
+<select name="mode" id="f_mode">
+<option value="tun">TUN</option>
+<option value="redirect">REDIRECT</option>
+</select>
+<div class="field" id="w_stack">
+<label class="f" for="f_stack">TUN 模式堆栈</label>
+<select name="stack" id="f_stack">
+<option value="gvisor">gvisor</option>
+<option value="system">system</option>
+<option value="mixed">mixed</option>
+</select>
+</div>
+<div class="field" id="w_dev">
+<label class="f" for="f_dev">TUN 设备名称</label>
+<input type="text" name="dev" id="f_dev" value="" autocomplete="off" maxlength="15">
+</div>
+<button type="submit">保存并应用</button>
+</form>
+<p class="note">仅在选择 TUN 时，下面两项 TUN 设置生效；选择 REDIRECT 时置灰并保持原值。TUN 设备名称必须包含 <b>tun</b>。</p>
+<a class="back" href="/">← 返回控制页</a>
+</div>
+<script src="/assets/common.js"></script>
+<script src="/assets/forward.js"></script>
+</body>
+</html>

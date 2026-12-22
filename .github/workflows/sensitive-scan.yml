@@ -1,0 +1,13 @@
+name: Sensitive Data Scan
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan for sensitive data
+        run: sh scripts/check-sensitive.sh

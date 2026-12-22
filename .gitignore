@@ -1,0 +1,35 @@
+# Device-specific / sensitive data (never commit)
+backup/
+verify/
+logs/
+vendor/
+root-work/*
+!root-work/make_root_init_boot.py
+*.local.conf
+ap-relay-f50pro/etc/ap-relay.conf
+*.img
+*.bin
+*.pac
+*.tar
+*.tar.gz
+*.zip
+*.key
+*.pem
+*.p12
+*.pfx
+*.kdbx
+.env
+*.env
+
+# Third-party reference repos (downloaded separately)
+zte-f50pro-flash/
+zte-f50pro-b28-root/
+
+# Local build/deploy artifacts
+ap-relay-f50pro/vendor/
+ap-relay-f50pro/stage/
+**/__pycache__/
+.DS_Store
+# Local research documents (not published)
+docs/partition-map-and-boot-flow.md
+docs/tun-forwarded-traffic-finding.md

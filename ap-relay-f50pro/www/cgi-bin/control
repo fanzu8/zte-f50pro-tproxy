@@ -1,0 +1,25 @@
+#!/system/bin/sh
+# Legacy /cgi-bin/control URL compatibility: redirect to static pages/API.
+set -u
+AP_RELAY_DIR=/data/adb/ap-relay
+. "$AP_RELAY_DIR/bin/lib.sh" 2>/dev/null || exit 1
+ALL="${QUERY_STRING:-}"
+op=$(ap_param op)
+view=$(ap_param view)
+case "$op" in
+	logout) loc="/cgi-bin/api?action=logout" ;;
+	login) loc="/login/" ;;
+	*)
+		case "$view" in
+			status) loc="/status/" ;;
+			subs) loc="/subscriptions/" ;;
+			forward|tun) loc="/forward/" ;;
+			*) loc="/" ;;
+		esac
+		;;
+esac
+printf 'Status: 302 Found\r\n'
+printf 'Location: %s\r\n' "$loc"
+printf 'Content-Type: text/html; charset=utf-8\r\n'
+printf 'Content-Length: 0\r\n'
+printf '\r\n'

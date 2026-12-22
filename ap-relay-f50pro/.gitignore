@@ -1,0 +1,7 @@
+vendor/
+stage/
+*.local.conf
+etc/ap-relay.conf
+*.log
+*.tar.gz
+.DS_Store

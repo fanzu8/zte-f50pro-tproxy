@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>订阅管理</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="card">
+<h1>订阅管理</h1>
+<div id="banner"></div>
+<form id="subsform" method="POST" action="/cgi-bin/api" onsubmit="return false">
+<input type="hidden" name="action" value="save_subs">
+<label class="f">订阅1 URL</label>
+<input type="text" name="sub1" id="sub1" placeholder="留空保持不变" autocomplete="off">
+<div class="currline"><div class="current">当前：<span id="cur1">—</span></div><button type="button" class="mini" data-clear="1">清空</button></div>
+<label class="f">订阅2 URL</label>
+<input type="text" name="sub2" id="sub2" placeholder="留空保持不变" autocomplete="off">
+<div class="currline"><div class="current">当前：<span id="cur2">—</span></div><button type="button" class="mini" data-clear="2">清空</button></div>
+<label class="f">订阅3 URL</label>
+<input type="text" name="sub3" id="sub3" placeholder="留空保持不变" autocomplete="off">
+<div class="currline"><div class="current">当前：<span id="cur3">—</span></div><button type="button" class="mini" data-clear="3">清空</button></div>
+<button type="submit">保存并应用</button>
+</form>
+<a class="back" href="/">← 返回控制页</a>
+</div>
+<script src="/assets/common.js"></script>
+<script src="/assets/subscriptions.js"></script>
+</body>
+</html>

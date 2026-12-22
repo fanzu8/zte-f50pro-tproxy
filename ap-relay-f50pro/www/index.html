@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>控制台</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="card">
+<h1>控制台</h1>
+<div id="banner"></div>
+<form class="subform" method="POST" action="/cgi-bin/api" onsubmit="return false">
+<input type="hidden" name="action" value="set_proxy">
+<div class="master">
+<div><div class="lbl">透明代理</div><div class="hint">总开关</div></div>
+<label class="sw big"><input type="hidden" name="value" value="0"><input type="checkbox" id="sw_proxy" name="value" value="1"><span class="slider"></span></label>
+</div>
+</form>
+<div class="divider"></div>
+<form class="subform" method="POST" action="/cgi-bin/api" onsubmit="return false">
+<input type="hidden" name="action" value="set_usb">
+<div class="row subrow" id="row_usb">
+<span class="lbl">USB 共享</span>
+<label class="sw"><input type="hidden" name="value" value="0"><input type="checkbox" id="sw_usb" name="value" value="1"><span class="slider"></span></label>
+</div>
+</form>
+<form class="subform" method="POST" action="/cgi-bin/api" onsubmit="return false">
+<input type="hidden" name="action" value="set_hotspot">
+<div class="row subrow" id="row_hotspot">
+<span class="lbl">Wi-Fi 热点</span>
+<label class="sw"><input type="hidden" name="value" value="0"><input type="checkbox" id="sw_hotspot" name="value" value="1"><span class="slider"></span></label>
+</div>
+</form>
+<p class="note">透明代理为总开关；关闭后全部直连。USB / Wi-Fi 热点分别控制对应客户端是否走代理。</p>
+<div class="links">
+<a class="wide" href="/status/">系统状态</a>
+<a href="/subscriptions/">订阅管理</a>
+<a href="/forward/">转发设置</a>
+<a id="link_mihomo" href="#" target="_blank">mihomo 面板</a>
+<a id="link_zte" href="#" target="_blank">原厂后台</a>
+</div>
+<a class="logout" href="/cgi-bin/api?action=logout">退出登录</a>
+</div>
+<script src="/assets/common.js"></script>
+<script src="/assets/control.js"></script>
+</body>
+</html>

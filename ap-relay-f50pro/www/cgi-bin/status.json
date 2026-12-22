@@ -1,0 +1,349 @@
+#!/system/bin/sh
+# Read-only system status JSON for F50Pro ap-relay (busybox httpd CGI).
+# Auth: ap_relay_auth cookie (same as control UI) or "Authorization: Bearer <SECRET>".
+set -u
+AP_RELAY_DIR=/data/adb/ap-relay
+LOCAL=$AP_RELAY_DIR/ap-relay.local.conf
+LOG_DIR=$AP_RELAY_DIR/logs
+BUSYBOX=/data/adb/magisk/busybox
+
+SECRET=""
+[ -r "$LOCAL" ] && . "$LOCAL"
+# Device/network variables (interfaces etc.) come from ap-relay.conf via lib.sh.
+[ -r "$AP_RELAY_DIR/bin/lib.sh" ] && . "$AP_RELAY_DIR/bin/lib.sh"
+
+if ! ap_auth_ok; then
+	printf 'Status: 401 Unauthorized\r\n'
+	printf 'WWW-Authenticate: Bearer\r\n'
+	printf 'Content-Type: application/json; charset=utf-8\r\n'
+	printf 'Cache-Control: no-store\r\n'
+	printf '\r\n'
+	printf '{"error":"unauthorized"}'
+	exit 0
+fi
+
+# Keep the tiny diff baselines in RAM (/dev is tmpfs), never on eMMC/f2fs.
+# They hold only the last CPU/network counter snapshot needed between CGI
+# requests; losing them on reboot is harmless (the first sample re-baselines).
+STATE_DIR=/dev/shm/ap-relay
+if [ ! -d "$STATE_DIR" ]; then
+	mkdir -p "$STATE_DIR" 2>/dev/null || STATE_DIR=$LOG_DIR
+fi
+[ -d "$STATE_DIR" ] || mkdir -p "$STATE_DIR" 2>/dev/null || true
+umask 077
+CPU_STATE=$STATE_DIR/status.cpu.state
+NET_STATE=$STATE_DIR/status.net.state
+
+# ---- time (shell builtin, no subprocess) ----
+_ms_now() {
+	NOW_MS=0
+	if [ -r /proc/uptime ]; then
+		read -r _up _rest < /proc/uptime 2>/dev/null || return 0
+		_sec=${_up%.*}
+		_frac=${_up#*.}
+		case "$_up" in *.*) ;; *) _frac="000" ;; esac
+		while [ "${#_frac}" -lt 3 ]; do _frac="${_frac}0"; done
+		_frac=${_frac%"${_frac#???}"}
+		NOW_MS=$((_sec * 1000 + 1${_frac} - 1000))
+	else
+		NOW_MS=$("$BUSYBOX" date +%s%3N 2>/dev/null)
+	fi
+}
+_ms_now
+cur_ts=$NOW_MS
+
+# ---- power: VBUS in V, 3 decimals ----
+vbus_v=null
+_v=""
+read -r _v < /sys/class/power_supply/battery/charger.0/vbus_now 2>/dev/null || _v=""
+case "$_v" in
+	''|*[!0-9]*) ;;
+	*)
+		if [ "$_v" -gt 0 ] 2>/dev/null; then
+			_frac=$(( (_v / 1000) % 1000 ))
+			case "$_frac" in [0-9]) _frac="00$_frac" ;; [0-9][0-9]) _frac="0$_frac" ;; esac
+			vbus_v="$((_v / 1000000)).$_frac"
+		fi
+		;;
+esac
+if [ "$vbus_v" = "null" ]; then
+	_v=""
+	read -r _v < /sys/bus/iio/devices/iio:device1/in_voltage14_input 2>/dev/null || _v=""
+	case "$_v" in
+		''|*[!0-9]*) ;;
+		*)
+			if [ "$_v" -gt 0 ] 2>/dev/null; then
+				_frac=$(( _v % 1000 ))
+				case "$_frac" in [0-9]) _frac="00$_frac" ;; [0-9][0-9]) _frac="0$_frac" ;; esac
+				vbus_v="$((_v / 1000)).$_frac"
+			fi
+			;;
+	esac
+fi
+
+# ---- thermal: one pass over zones, average matching types, Celsius 1 decimal ----
+sum_soc=0; cnt_soc=0
+sum_board=0; cnt_board=0
+sum_gpu=0; cnt_gpu=0
+for _z in /sys/class/thermal/thermal_zone*; do
+	[ -r "$_z/type" ] && [ -r "$_z/temp" ] || continue
+	_type=""; _temp=""
+	read -r _type < "$_z/type" 2>/dev/null || continue
+	read -r _temp < "$_z/temp" 2>/dev/null || continue
+	case "$_temp" in ''|*[!0-9-]*) continue ;; esac
+	case "$_type" in
+		soc-thmzone) sum_soc=$((sum_soc + _temp)); cnt_soc=$((cnt_soc + 1)) ;;
+		board-thmzone) sum_board=$((sum_board + _temp)); cnt_board=$((cnt_board + 1)) ;;
+		gpu-thmzone) sum_gpu=$((sum_gpu + _temp)); cnt_gpu=$((cnt_gpu + 1)) ;;
+	esac
+done
+_avg_temp() {
+	# $1=sum mC, $2=count -> RES Celsius 1 decimal or null
+	if [ "$2" -gt 0 ]; then
+		_t=$(( ($1 + $2 * 50) / ($2 * 100) ))
+		RES="$((_t / 10)).$((_t % 10))"
+	else
+		RES=null
+	fi
+}
+_avg_temp "$sum_soc" "$cnt_soc"; temp_soc=$RES
+_avg_temp "$sum_board" "$cnt_board"; temp_board=$RES
+_avg_temp "$sum_gpu" "$cnt_gpu"; temp_gpu=$RES
+
+# ---- cpu online / loadavg / raw aggregate line ----
+cpu_online=""
+read -r cpu_online < /sys/devices/system/cpu/online 2>/dev/null || cpu_online=""
+load1=null
+read -r _l1 _l5 _l15 _rest < /proc/loadavg 2>/dev/null || _l1=""
+case "${_l1:-}" in ''|*[!0-9.]*|*.*.*) ;; *) load1=$_l1 ;; esac
+
+_cpu_line=""
+read -r _cpu_line < /proc/stat 2>/dev/null || _cpu_line=""
+# shellcheck disable=SC2086
+set -- $_cpu_line
+cur_cpu="${2:-0} ${3:-0} ${4:-0} ${5:-0} ${6:-0} ${7:-0} ${8:-0} ${9:-0}"
+
+prev_ts=""; prev_cpu=""; prev_pct=""
+if [ -r "$CPU_STATE" ]; then
+	while IFS='=' read -r _k _v; do
+		case "$_k" in
+			ts) prev_ts=$_v ;;
+			cpu) prev_cpu=$_v ;;
+			pct) prev_pct=$_v ;;
+		esac
+	done < "$CPU_STATE"
+fi
+cpu_pct=""
+write_cpu_state=0
+if [ -n "$prev_cpu" ] && [ -n "$prev_ts" ]; then
+	_dt=$((cur_ts - prev_ts))
+	if [ "$_dt" -ge 300 ] && [ "$_dt" -le 60000 ]; then
+		# shellcheck disable=SC2086
+		set -- $prev_cpu; pu=${1:-0}; pni=${2:-0}; psy=${3:-0}; pid=${4:-0}; pwa=${5:-0}; pirq=${6:-0}; psi=${7:-0}; pst=${8:-0}
+		# shellcheck disable=SC2086
+		set -- $cur_cpu; cu=${1:-0}; cni=${2:-0}; csy=${3:-0}; cid=${4:-0}; cwa=${5:-0}; cirq=${6:-0}; csi=${7:-0}; cst=${8:-0}
+		du=$((cu - pu)); [ "$du" -lt 0 ] && du=0
+		dni=$((cni - pni)); [ "$dni" -lt 0 ] && dni=0
+		dsy=$((csy - psy)); [ "$dsy" -lt 0 ] && dsy=0
+		did=$((cid - pid)); [ "$did" -lt 0 ] && did=0
+		dwa=$((cwa - pwa)); [ "$dwa" -lt 0 ] && dwa=0
+		dirq=$((cirq - pirq)); [ "$dirq" -lt 0 ] && dirq=0
+		dsi=$((csi - psi)); [ "$dsi" -lt 0 ] && dsi=0
+		dst=$((cst - pst)); [ "$dst" -lt 0 ] && dst=0
+		tot=$((du + dni + dsy + did + dwa + dirq + dsi + dst))
+		if [ "$tot" -gt 0 ]; then
+			# Avoid command substitution (subshell): compute inline.
+			_t=$((du * 1000 / tot)); p1="$((_t / 10)).$((_t % 10))"
+			_t=$((dni * 1000 / tot)); p2="$((_t / 10)).$((_t % 10))"
+			_t=$((dsy * 1000 / tot)); p3="$((_t / 10)).$((_t % 10))"
+			_t=$((did * 1000 / tot)); p4="$((_t / 10)).$((_t % 10))"
+			_t=$((dwa * 1000 / tot)); p5="$((_t / 10)).$((_t % 10))"
+			_t=$((dirq * 1000 / tot)); p6="$((_t / 10)).$((_t % 10))"
+			_t=$((dsi * 1000 / tot)); p7="$((_t / 10)).$((_t % 10))"
+			_t=$((dst * 1000 / tot)); p8="$((_t / 10)).$((_t % 10))"
+			cpu_pct="$p1 $p2 $p3 $p4 $p5 $p6 $p7 $p8"
+			write_cpu_state=1
+		else
+			cpu_pct=$prev_pct
+			write_cpu_state=0
+		fi
+	elif [ "$_dt" -lt 0 ] || [ "$_dt" -gt 60000 ]; then
+		cpu_pct=""
+		write_cpu_state=1
+	else
+		cpu_pct=$prev_pct
+		write_cpu_state=0
+	fi
+else
+	write_cpu_state=1
+fi
+if [ "$write_cpu_state" = "1" ]; then
+	{
+		echo "ts=$cur_ts"
+		echo "cpu=$cur_cpu"
+		echo "pct=$cpu_pct"
+	} > "$CPU_STATE" 2>/dev/null || true
+fi
+if [ -n "$cpu_pct" ]; then
+	# shellcheck disable=SC2086
+	set -- $cpu_pct
+	c_user=${1:-null}; c_nice=${2:-null}; c_system=${3:-null}; c_idle=${4:-null}
+	c_iowait=${5:-null}; c_irq=${6:-null}; c_softirq=${7:-null}; c_steal=${8:-null}
+else
+	c_user=null; c_nice=null; c_system=null; c_idle=null
+	c_iowait=null; c_irq=null; c_softirq=null; c_steal=null
+fi
+
+# ---- memory: builtin read of /proc/meminfo, JSON in MB (1024-based) ----
+mt=0; mf=0; ma=0; bu=0; ca=0; sr=0; st=0; sf=0
+while read -r _k _v _u; do
+	case "$_k" in
+		MemTotal:) mt=$_v ;;
+		MemFree:) mf=$_v ;;
+		MemAvailable:) ma=$_v ;;
+		Buffers:) bu=$_v ;;
+		Cached:) ca=$_v ;;
+		SReclaimable:) sr=$_v ;;
+		SwapTotal:) st=$_v ;;
+		SwapFree:) sf=$_v ;;
+	esac
+done < /proc/meminfo
+_mb_from_kb() {
+	# $1 kB -> RES MB one decimal string
+	local _x=$(( ($1 * 10 + 512) / 1024 ))
+	RES="$((_x / 10)).$((_x % 10))"
+}
+_pct_str() {
+	# $1 tenths integer -> RES "d.d"
+	RES="$(( $1 / 10 )).$(( $1 % 10 ))"
+}
+if [ "$mt" -gt 0 ]; then
+	_mb_from_kb "$mt"; MemTotal_MB=$RES
+	_mb_from_kb "$mf"; MemFree_MB=$RES
+	_mb_from_kb "$ma"; MemAvailable_MB=$RES
+	_mb_from_kb "$bu"; Buffers_MB=$RES
+	_mb_from_kb "$ca"; Cached_MB=$RES
+	_mb_from_kb "$sr"; SReclaimable_MB=$RES
+	_mb_from_kb "$st"; SwapTotal_MB=$RES
+	_mb_from_kb "$sf"; SwapFree_MB=$RES
+	used_kb=$((mt - ma))
+	swap_kb=$((st - sf))
+	_mb_from_kb "$used_kb"; used_MB=$RES
+	_mb_from_kb "$swap_kb"; swap_used_MB=$RES
+	_upct=$(( (used_kb * 1000 + mt / 2) / mt ))
+	_pct_str "$_upct"; used_pct=$RES
+else
+	MemTotal_MB=null; MemFree_MB=null; MemAvailable_MB=null
+	Buffers_MB=null; Cached_MB=null; SReclaimable_MB=null
+	SwapTotal_MB=null; SwapFree_MB=null; used_MB=null; used_pct=null; swap_used_MB=null
+fi
+
+# ---- /data filesystem via busybox stat (one process), output in MB ----
+disk_size_MB=null; disk_used_MB=null; disk_avail_MB=null; disk_used_pct=null
+_fs=$("$BUSYBOX" stat -f -c '%S %b %f %a' /data 2>/dev/null)
+if [ -n "$_fs" ]; then
+	# shellcheck disable=SC2086
+	set -- $_fs
+	_frsize=${1:-0}; _blocks=${2:-0}; _bfree=${3:-0}; _bavail=${4:-0}
+	if [ "$_frsize" -gt 0 ] && [ "$_blocks" -gt 0 ]; then
+		# Keep intermediate values inside 32-bit shell arithmetic: convert
+		# blocks -> KiB first (f_frsize is normally 4096).
+		_kb_per_block=$((_frsize / 1024))
+		[ "$_kb_per_block" -gt 0 ] || _kb_per_block=1
+		_total_kb=$((_blocks * _kb_per_block))
+		_used_kb=$(((_blocks - _bfree) * _kb_per_block))
+		_avail_kb=$((_bavail * _kb_per_block))
+		_x=$(( (_total_kb * 10 + 512) / 1024 )); disk_size_MB="$((_x / 10)).$((_x % 10))"
+		_x=$(( (_used_kb * 10 + 512) / 1024 )); disk_used_MB="$((_x / 10)).$((_x % 10))"
+		_x=$(( (_avail_kb * 10 + 512) / 1024 )); disk_avail_MB="$((_x / 10)).$((_x % 10))"
+		_den=$((_used_kb + _avail_kb))
+		if [ "$_den" -gt 0 ]; then
+			_x=$(( (_used_kb * 1000 + _den / 2) / _den )); disk_used_pct="$((_x / 10)).$((_x % 10))"
+		fi
+	fi
+fi
+
+# ---- sockets ----
+sockets=null
+while read -r _k _a _b _rest; do
+	if [ "$_k" = "sockets:" ]; then
+		case "${_b:-}" in ''|*[!0-9]*) ;; *) sockets=$_b ;; esac
+		break
+	fi
+done < /proc/net/sockstat
+
+# ---- network: one awk computes counters + rates from previous state ----
+if [ -r "$NET_STATE" ]; then
+	net_rates=$(awk -v cur_ts="$cur_ts" -F: '
+	FILENAME == ARGV[1] {
+		if ($0 ~ /^ts /) { split($0, a, " "); prev_ts = a[2] + 0; next }
+		n = split($0, a, " ");
+		if (n >= 9) prev[a[1]] = a[2] " " a[3] " " a[4] " " a[5] " " a[6] " " a[7] " " a[8] " " a[9];
+		next
+	}
+	/:/ {
+		name = $1; gsub(/[ \t]/, "", name);
+		rest = $2; sub(/^[ \t]+/, "", rest);
+		n = split(rest, f, /[ \t]+/);
+		if (n < 12 || name == "") next;
+		rbps="null"; tbps="null"; rpps="null"; tpps="null";
+		dt = (cur_ts > prev_ts && cur_ts - prev_ts <= 60000) ? (cur_ts - prev_ts) / 1000.0 : 0;
+		if (dt > 0 && name in prev) {
+			split(prev[name], p, " ");
+			dr = f[1] - p[1]; dp = f[2] - p[2]; dtb = f[9] - p[5]; dtp = f[10] - p[6];
+			if (dr < 0) dr = 0; if (dp < 0) dp = 0; if (dtb < 0) dtb = 0; if (dtp < 0) dtp = 0;
+			rbps = sprintf("%.1f", dr / dt);
+			tbps = sprintf("%.1f", dtb / dt);
+			rpps = sprintf("%.1f", dp / dt);
+			tpps = sprintf("%.1f", dtp / dt);
+		}
+		print name, f[1], f[2], f[3], f[4], f[9], f[10], f[11], f[12], rbps, tbps, rpps, tpps;
+	}' "$NET_STATE" /proc/net/dev 2>/dev/null)
+else
+	net_rates=$(awk -F: '
+	/:/ {
+		name = $1; gsub(/[ \t]/, "", name);
+		rest = $2; sub(/^[ \t]+/, "", rest);
+		n = split(rest, f, /[ \t]+/);
+		if (n < 12 || name == "") next;
+		print name, f[1], f[2], f[3], f[4], f[9], f[10], f[11], f[12], "null", "null", "null", "null";
+	}' /proc/net/dev 2>/dev/null)
+fi
+
+# ---- emit JSON ----
+# /system/bin/sh has echo as a builtin but printf is an external applet;
+# use echo for the many small pieces so a 0.5s poll stays fast.
+printf 'Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\n\r\n'
+echo "{\"power\":{\"vbus_v\":$vbus_v},"
+echo "\"thermal\":{\"soc_c\":$temp_soc,\"board_c\":$temp_board,\"gpu_c\":$temp_gpu},"
+echo "\"cpu\":{\"online\":\"$cpu_online\",\"load1\":$load1,\"percent\":{\"user\":$c_user,\"nice\":$c_nice,\"system\":$c_system,\"idle\":$c_idle,\"iowait\":$c_iowait,\"irq\":$c_irq,\"softirq\":$c_softirq,\"steal\":$c_steal}},"
+echo "\"memory\":{\"MemTotal_MB\":$MemTotal_MB,\"MemFree_MB\":$MemFree_MB,\"MemAvailable_MB\":$MemAvailable_MB,\"Buffers_MB\":$Buffers_MB,\"Cached_MB\":$Cached_MB,\"SReclaimable_MB\":$SReclaimable_MB,\"SwapTotal_MB\":$SwapTotal_MB,\"SwapFree_MB\":$SwapFree_MB,\"used_MB\":$used_MB,\"used_pct\":$used_pct,\"swap_used_MB\":$swap_used_MB},"
+echo "\"filesystem\":{\"/data\":{\"size_MB\":$disk_size_MB,\"used_MB\":$disk_used_MB,\"avail_MB\":$disk_avail_MB,\"used_pct\":$disk_used_pct}},"
+echo "\"net\":{\"default_interface\":\"${UPLINK_IF:-}\",\"interfaces\":{"
+first=1
+if [ -n "$net_rates" ]; then
+	# One open file descriptor for the whole state write: appending per line
+	# with ">> file" in a loop opens /data dozens of times and is very slow.
+	exec 3>"$NET_STATE" || true
+	echo "ts $cur_ts" >&3 2>/dev/null || true
+	while read -r _if _rb _rp _re _rd _tb _tp _te _td _rbps _tbps _rpps _tpps; do
+		[ -n "${_if:-}" ] || continue
+		echo "$_if $_rb $_rp $_re $_rd $_tb $_tp $_te $_td" >&3 2>/dev/null || true
+		keep=0
+		case " ${UPLINK_IF:-} ${AP_IF:-} ${USB_IF:-} ${WIFI_IF:-} ${TUN_DEV:-} ${LO_IF:-} " in
+			*" $_if "*) keep=1 ;;
+		esac
+		[ "$keep" = "1" ] || continue
+		_entry="\"$_if\":{\"rx_bytes\":$_rb,\"rx_packets\":$_rp,\"rx_errors\":$_re,\"rx_dropped\":$_rd,\"tx_bytes\":$_tb,\"tx_packets\":$_tp,\"tx_errors\":$_te,\"tx_dropped\":$_td,\"rx_bytes_per_second\":$_rbps,\"tx_bytes_per_second\":$_tbps,\"rx_packets_per_second\":$_rpps,\"tx_packets_per_second\":$_tpps}"
+		if [ "$first" = "1" ]; then
+			echo "$_entry"
+			first=0
+		else
+			echo ",$_entry"
+		fi
+	done <<EOF_NET
+$net_rates
+EOF_NET
+	exec 3>&- || true
+fi
+echo "},\"sockstat\":{\"sockets\":$sockets}}}"

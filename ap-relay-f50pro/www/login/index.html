@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>登录</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="card">
+<h1>登录</h1>
+<div id="banner"></div>
+<form method="POST" action="/cgi-bin/api?action=login">
+<input type="password" name="token" placeholder="SECRET" autocomplete="off" autofocus>
+<button>登录</button>
+</form>
+</div>
+<script src="/assets/common.js"></script>
+<script src="/assets/login.js"></script>
+</body>
+</html>
